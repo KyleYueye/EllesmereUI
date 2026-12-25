@@ -13,10 +13,17 @@ if not I or I.broken then return end
 I.broken = true
 
 local GetTime = GetTime
--- 12.2 UNTAGGED [SpellChargeInfo.currentCharges]: a bar takes a secret only when
--- it is a tagged quantity (unit health and power), and a spell's charge count is
--- not. The one site below (_updateTBBChargeHashFill) is tagged the same.
+-- 12.2 CHANGE [StatusBar:SetValue]: check the count's capability before
+-- showing charge divisions. Earlier PTR builds used the Quantity tag.
 local IS_122 = EllesmereUI.IS_122 == true
+local hasBarCap, barCap
+if IS_122 then
+    if Enum.SecretCapability then
+        hasBarCap, barCap = hasallsecretcaps, Enum.SecretCapability.Scalar
+    elseif Enum.SecretTag then
+        hasBarCap, barCap = hassecrettag, Enum.SecretTag.Quantity
+    end
+end
 
 local _classB, _classG, _classR, FormatTime = I._classB, I._classG, I._classR, I.FormatTime
 local _tbbWake, AnchorTBBSpark = I._tbbWake, I.AnchorTBBSpark
@@ -185,10 +192,6 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
     end
     local secretCount = issecretvalue and issecretvalue(currentCharges)
     if not secretCount and type(currentCharges) ~= "number" then return false end
-    -- 12.2 UNTAGGED [SpellChargeInfo.currentCharges]: a secret count is
-    -- unreadable to the count bar too: the plain recharge fill, as for any
-    -- unreadable count. Once tagged, drop this line.
-    if IS_122 and secretCount then return false end
     if not durObj and not (_tbbCleanNum(remaining) and _tbbCleanNum(duration)
        and duration > 0) then
         return false
@@ -656,7 +659,8 @@ local function _UpdateCooldownBar(bar, cfg)
                 remaining = rem
                 duration = m.dur
                 unreadable = nil
-                if m.charges then
+                -- Missing timing does not invalidate the live charge count.
+                if m.charges and not (IS_122 and hasCharges) then
                     charges = m.charges
                     chargesDisplay = m.charges
                     hasCharges = true
@@ -677,8 +681,11 @@ local function _UpdateCooldownBar(bar, cfg)
 
     local hashChargeMode = cfg.chargeHashLines == true
         and type(maxCharges) == "number" and maxCharges > 1
+    if IS_122 and hashChargeMode and issecretvalue(chargeCountValue) then
+        hashChargeMode = hasBarCap and barCap and hasBarCap(chargeCountValue, barCap)
+    end
     if bar._bar then
-        ApplyTBBChargeHashLines(bar, cfg, maxCharges)
+        ApplyTBBChargeHashLines(bar, cfg, hashChargeMode and maxCharges or nil)
     end
 
     -- No pandemic concept for cooldowns: clear stale glow from a re-purposed bar frame.
